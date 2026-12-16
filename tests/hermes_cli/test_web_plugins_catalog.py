@@ -76,3 +76,24 @@ def test_install_endpoint_refuses_removed_plugins_with_no_bypass(client, monkeyp
         assert resp.status_code == 400, body
         assert "removed" in resp.json()["detail"] or "not in the Hermes plugin catalog" in resp.json()["detail"]
     assert client.post("/api/dashboard/agent-plugins/install", json={"identifier": ""}).status_code == 400
+
+
+def test_catalog_endpoint_is_scoped_to_the_selected_profile(client):
+    """The catalog reads the selected profile's home, like the hub beside it: a plugin installed
+    only in a named profile shows as installed when that profile is asked for, and the launch
+    profile's own catalog stays unchanged."""
+    from hermes_constants import get_hermes_home
+
+    other_home = get_hermes_home() / "profiles" / "other"
+    plugin = other_home / "plugins" / "alpha-plugin"
+    plugin.mkdir(parents=True)
+    (other_home / "config.yaml").write_text("model: {}\n")
+    (plugin / "plugin.yaml").write_text(yaml.safe_dump(
+        {"name": "alpha-plugin", "version": "1.0", "description": "x"}))
+
+    [other] = client.get("/api/dashboard/plugins/catalog?profile=other").json()["entries"]
+    [launch] = client.get("/api/dashboard/plugins/catalog").json()["entries"]
+    assert (other["installed"], other["runtime_status"]) == (True, "inactive")
+    assert launch["installed"] is False
+
+    assert client.get("/api/dashboard/plugins/catalog?profile=nope").status_code == 404

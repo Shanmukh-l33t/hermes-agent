@@ -159,8 +159,8 @@ def _plugin_action(result: dict, fallback_error: str, *, rescan: bool,
 
 
 @router.get("/api/dashboard/plugins/catalog")
-async def get_plugins_catalog(request: Request):
-    """Curated plugin catalog merged with installed state (session protected)."""
+async def get_plugins_catalog(request: Request, profile: Optional[str] = None):
+    """Curated plugin catalog merged with installed state for the selected profile (session protected)."""
     _require_token(request)
 
     def _run():
@@ -176,7 +176,9 @@ async def get_plugins_catalog(request: Request):
         return installed_catalog_state(installed)
 
     try:
-        return await asyncio.to_thread(_run)
+        return await config_scoped_to_thread(profile, _run)
+    except HTTPException:
+        raise  # an unknown ?profile= is the scope's 404, not a catalog failure
     except Exception as exc:
         _log.warning("plugins/catalog failed: %s", exc)
         raise HTTPException(status_code=500, detail="Failed to build plugins catalog.") from exc
