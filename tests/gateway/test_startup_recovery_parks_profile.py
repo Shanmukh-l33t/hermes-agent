@@ -35,7 +35,7 @@ def _runtime(tmp_path, monkeypatch, failing):
         return {}
 
     for name, home in (("default", launch), *homes.items()):
-        registry.add(home, SimpleNamespace(runner=runner, profile_id=str(home), sessions={}, pending_stops={},
+        registry.add(home, SimpleNamespace(runner=runner, profile_id=str(home), epoch=1, sessions={}, pending_stops={},
                                            adopted={}, retiring=False, hosted_room_service=None,
                                            waiters={}, native_waiters=set(), admission_raw={},
                                            db=SimpleNamespace(_read_all=lambda *_a: []),

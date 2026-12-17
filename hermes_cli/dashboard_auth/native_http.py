@@ -198,6 +198,7 @@ def _native_store(conn, tickets):
     authorities = all_authorities(runner)
     store = getattr(runner, 'session_ticket_store', None)
     peer = conn.scope.get('hermes.gateway_socket_peer')
+    served = descriptor.get('served_profiles')
     if (len(tickets) != 1 or 'origin' in conn.headers or not peer
             or peer[0] not in {'127.0.0.1', '::1'}
             or descriptor.get('state') != 'ready'
@@ -211,8 +212,9 @@ def _native_store(conn, tickets):
             # A profile being hot-served (just created: a reserved ``None`` slot, then an authority
             # not yet published to the descriptor and ticket store) is not served yet. It cannot
             # redeem a grant, and it must not refuse every already-served profile meanwhile.
-            or descriptor.get('served_profiles') != [
-                {'profile_id': a.profile_id, 'home': a.profile_id} for a in authorities
+            or not isinstance(served, list)
+            or [(e.get('profile_id'), e.get('home')) if isinstance(e, dict) else None for e in served] != [
+                (a.profile_id, a.profile_id) for a in authorities
                 if a is not None and not getattr(a, 'retiring', False) and a.profile_id in store.profile_ids]):
         return None
     return runner, store

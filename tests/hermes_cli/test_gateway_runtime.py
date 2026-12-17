@@ -102,6 +102,28 @@ def test_fifo_control_pointer_is_rejected_without_a_writer(tmp_path):
     assert result.stdout.strip() == 'inaccessible unsafe_control_pointer'
 
 
+def test_discovery_reads_the_matched_profiles_epoch_not_only_the_launch_epoch(tmp_path):
+    """A client fences a secondary profile against its own epoch published in served_profiles."""
+    from hermes_cli.gateway_runtime import _endpoint
+
+    home = tmp_path / 'profiles' / 'alpha'
+    home.mkdir(parents=True, mode=0o700)
+    payload = {
+        'runtime_protocol': 1, 'state': 'ready', 'instance_id': 'owner',
+        'authority_epoch': 1, 'api_origin': 'http://127.0.0.1:41817', 'supervisor': 'none',
+        'capabilities': ['session-authority-v1'],
+        'served_profiles': [{'profile_id': str(home), 'home': str(home), 'authority_epoch': 7}],
+    }
+    verdict = _endpoint(payload, home)
+    assert verdict.state == 'ready' and verdict.endpoint.authority_epoch == 7
+    # A gateway that predates per-profile epochs still answers with the top-level launch epoch.
+    del payload['served_profiles'][0]['authority_epoch']
+    assert _endpoint(payload, home).endpoint.authority_epoch == 1
+    # A malformed per-profile epoch is not papered over with the launch epoch.
+    payload['served_profiles'][0]['authority_epoch'] = True
+    assert _endpoint(payload, home).state == 'inaccessible'
+
+
 def test_start_decisions_do_not_turn_uncertainty_into_another_owner():
     from gateway.runtime_contract import RuntimeObservation, next_start_action
 

@@ -60,10 +60,10 @@ async def test_profile_timeout_keeps_authority_until_physical_worker_exits(tmp_p
     launch, beta = tmp_path, tmp_path / 'profiles' / 'beta'
     beta.mkdir(parents=True)
     registry = SessionAuthorities(launch)
-    registry.add(launch, SimpleNamespace(profile_id=str(launch)))
+    registry.add(launch, SimpleNamespace(profile_id=str(launch), epoch=1))
     agent = SimpleNamespace(hard_interrupt=lambda message: stopped.set())
     live = SimpleNamespace(task=task, route='beta-route', event_stream=SimpleNamespace(execution={'execution_generation': 2}))
-    authority = SimpleNamespace(sessions={'s': live}, profile_id=str(beta), pending_stops={}, adopted={},
+    authority = SimpleNamespace(sessions={'s': live}, profile_id=str(beta), epoch=1, pending_stops={}, adopted={},
         waiters={}, native_waiters=set(), admission_raw={}, agent=lambda ref: agent,
         _turn_workers={1: (SimpleNamespace(worker_done=done), [agent])})
     registry.add(beta, authority, name='beta')

@@ -106,11 +106,47 @@ def test_single_profile_runtime_is_a_map_of_one(tmp_path, monkeypatch):
     authority = SimpleNamespace(profile_id=str(root), epoch=1)
     registry.add(root, authority, name='default')
     runner = SimpleNamespace(session_authorities=registry, session_authority=authority)
-    assert registry.served_profiles() == [{'profile_id': str(root), 'home': str(root)}]
+    assert registry.served_profiles() == [{'profile_id': str(root), 'home': str(root), 'authority_epoch': 1}]
     other = tmp_path / 'other'
     other.mkdir()
     with _profile_runtime_scope(other, {}):
         assert active_authority(runner) is authority
+
+
+@pytest.mark.asyncio
+async def test_served_profiles_publish_each_profiles_own_epoch_after_reserve(tmp_path, monkeypatch):
+    """identify must expose each served profile's own epoch, not only the launch profile's."""
+    from gateway.run_runtime import initialize_gateway_runtime, serve_profile_runtime, unserve_profile_runtime
+    from gateway.runtime_ownership import process_ownership
+    root, homes = _reserve_homes(tmp_path, monkeypatch)
+    process_ownership.reserve([home for _, home in homes])
+    retired, runner = [], None
+    try:
+        runner = _runner(root, homes)
+        await initialize_gateway_runtime(runner)
+
+        def served_epochs():
+            return {entry['home']: entry.get('authority_epoch')
+                    for entry in runner.session_runtime_descriptor['served_profiles']}
+
+        assert served_epochs() == {str(h.resolve()): runner.session_authorities.for_home(h).epoch
+                                   for _, h in homes}
+        launch_epoch = runner.session_authorities.launch.epoch
+        alpha_home = homes[1][1]
+        old = runner.session_authorities.for_home(alpha_home)
+        assert await unserve_profile_runtime(runner, alpha_home) is True
+        retired.append(old)
+        new = await serve_profile_runtime(runner, 'alpha', alpha_home)
+        assert new.epoch > old.epoch
+        assert served_epochs() == {str(alpha_home.resolve()): new.epoch,
+                                   str(homes[2][1].resolve()): runner.session_authorities.for_home(homes[2][1]).epoch,
+                                   str(root.resolve()): launch_epoch}
+        assert runner.session_runtime_descriptor['authority_epoch'] == launch_epoch
+    finally:
+        for authority in [*retired, *(getattr(runner, 'session_authorities', None) or [])]:
+            close_stores_under(authority.persistence.scope.profile_dir)
+        for _, home in homes:
+            process_ownership.release(home)
 
 
 @pytest.mark.asyncio

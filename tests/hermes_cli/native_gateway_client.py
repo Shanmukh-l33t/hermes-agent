@@ -31,7 +31,7 @@ def native_desktop_client(monkeypatch, profiles: dict[str, Path] | None = None) 
     homes = {name: Path(path).resolve() for name, path in (profiles or {}).items()}
     authorities = SessionAuthorities(home)
     for served in (home, *homes.values()):
-        authorities.add(served, SimpleNamespace(profile_id=str(served), instance_id="daemon"))
+        authorities.add(served, SimpleNamespace(profile_id=str(served), instance_id="daemon", epoch=1))
     store = TicketStore("daemon", authorities.profile_ids())
     runner = SimpleNamespace(
         session_authorities=authorities, session_ticket_store=store, _draining=False,

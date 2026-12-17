@@ -22,7 +22,7 @@ async def test_still_retiring_profile_leaves_the_served_set(tmp_path, monkeypatc
     db, authority, execute, returned = _authority(tmp_path, agent)
     monkeypatch.setattr(session_finite, 'execute_finite_admission', execute)
     monkeypatch.setattr('gateway.session_cron.unbind_owner', lambda authority: None)
-    launch = SimpleNamespace(profile_id=str(tmp_path / 'launch'), retiring=False)
+    launch = SimpleNamespace(profile_id=str(tmp_path / 'launch'), epoch=1, retiring=False)
     registry = SessionAuthorities(launch.profile_id)
     registry.add(launch.profile_id, launch)
     registry.add(authority.profile_id, authority, name='owned')
@@ -36,7 +36,7 @@ async def test_still_retiring_profile_leaves_the_served_set(tmp_path, monkeypatc
             await asyncio.wait_for(asyncio.to_thread(agent.started.wait, 5), 6)
             assert await run_runtime._retire_profile_authority(authority, timeout=0.2) is False
             assert runner.session_runtime_descriptor['served_profiles'] == [
-                {'profile_id': launch.profile_id, 'home': launch.profile_id}]
+                {'profile_id': launch.profile_id, 'home': launch.profile_id, 'authority_epoch': launch.epoch}]
             with pytest.raises(PermissionError):
                 runner.session_ticket_store.mint(profile_id='owned', subject='u', purpose='interactive')
     finally:

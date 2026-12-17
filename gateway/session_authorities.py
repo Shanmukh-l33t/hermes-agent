@@ -133,7 +133,8 @@ class SessionAuthorities:
         return [a for a in list(self._by_key.values()) if a is not None and not getattr(a, 'retiring', False)]
 
     def served_profiles(self) -> list[dict]:
-        return [{'profile_id': a.profile_id, 'home': a.profile_id} for a in self.serving()]
+        return [{'profile_id': a.profile_id, 'home': a.profile_id, 'authority_epoch': a.epoch}
+                for a in self.serving()]
 
     def profile_ids(self) -> frozenset[str]:
         return frozenset(a.profile_id for a in self.serving())

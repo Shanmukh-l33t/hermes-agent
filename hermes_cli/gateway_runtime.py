@@ -183,7 +183,11 @@ def _endpoint(payload: dict, home: Path, control_home: Path | None = None) -> Ga
     if (not isinstance(capabilities, list) or not all(isinstance(c, str) for c in capabilities)
             or "session-authority-v1" not in capabilities):
         return GatewayDiscovery("incompatible", reason_code="session_authority_unavailable")
-    epoch, instance = payload.get("authority_epoch"), payload.get("instance_id")
+    matched = matches[0]
+    # Each served profile keeps its own runtime epoch; the top-level value is the launch profile's,
+    # kept as the fallback for gateways that predate per-profile epochs.
+    epoch = matched.get("authority_epoch", payload.get("authority_epoch"))
+    instance = payload.get("instance_id")
     if type(epoch) is not int or epoch <= 0 or not isinstance(instance, str) or not instance:
         return GatewayDiscovery("inaccessible", reason_code="invalid_runtime_identity")
     origin = payload.get("api_origin")

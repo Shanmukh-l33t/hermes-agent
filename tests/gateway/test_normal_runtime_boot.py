@@ -165,7 +165,8 @@ def test_normal_entrypoint_earns_authenticated_authority_readiness(tmp_path, mod
             with sqlite3.connect(f"file:{home / 'state.db'}?mode=ro", uri=True) as db:
                 assert db.execute('SELECT epoch, instance_id FROM runtime_epoch').fetchone() == (
                     descriptor['authority_epoch'], descriptor['instance_id'])
-            assert descriptor['served_profiles'] == [{'profile_id': str(home), 'home': str(home)}]
+            assert descriptor['served_profiles'] == [{
+                'profile_id': str(home), 'home': str(home), 'authority_epoch': descriptor['authority_epoch']}]
             assert 'session-authority-v1' in descriptor['capabilities']
             asyncio.run(handshake(home, descriptor))
             assert len(model_peer.requests) == 1, model_peer.requests

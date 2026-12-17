@@ -88,7 +88,7 @@ def daemon(_isolate_hermes_home, monkeypatch):
     beta.mkdir(parents=True)
     authorities = SessionAuthorities(launch, multiplexed=True)
     for home in (launch, beta):
-        authorities.add(home, SimpleNamespace(profile_id=str(home), instance_id="daemon"))
+        authorities.add(home, SimpleNamespace(profile_id=str(home), instance_id="daemon", epoch=1))
     store = TicketStore("daemon", authorities.profile_ids())
     runner = SimpleNamespace(
         session_authorities=authorities, session_ticket_store=store, _draining=False,
