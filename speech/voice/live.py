@@ -248,10 +248,13 @@ def build_session_config(history: Optional[list] = None) -> dict[str, Any]:
     transport negotiates the audio format, so none is set)."""
     voice = voice_section()
     live = _live_section(voice)
+    live_voice = str(live.get("voice") or DEFAULT_LIVE_VOICE)
+    # custom voices (voice_...): the API wants {"id": ...}; a bare string 403s
+    voice_payload = {"id": live_voice} if live_voice.startswith("voice_") else live_voice
     config: dict[str, Any] = {
         "model": str(live.get("model") or DEFAULT_LIVE_MODEL),
         "instructions": live_instructions(live, voice),
-        "audio": {"output": {"voice": str(live.get("voice") or DEFAULT_LIVE_VOICE)}},
+        "audio": {"output": {"voice": voice_payload}},
         "delegation": {"type": "client"},
     }
     if history:

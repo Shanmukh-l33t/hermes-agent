@@ -233,6 +233,13 @@ def test_stock_config_dials_each_engine_with_its_default_voice(keys, vendor, mon
     assert sent == voice
 
 
+def test_a_custom_voice_id_is_sent_as_an_object(monkeypatch):
+    """A custom OpenAI voice (``voice_...``) is an object in the session config; a bare string 403s."""
+    _use_config(monkeypatch, {"gpt_live": {"voice": "voice_abc123"}})
+
+    assert live.build_session_config()["audio"]["output"]["voice"] == {"id": "voice_abc123"}
+
+
 @pytest.mark.parametrize("engine", _ENGINES)
 def test_voice_instructions_reach_every_engine(keys, vendor, monkeypatch, engine):
     """``voice.instructions`` is the user's words for every voice conversation, so each live engine's
