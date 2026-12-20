@@ -3,6 +3,8 @@
 import threading
 import time
 
+import pytest
+
 from agent import periodic_scheduler
 from agent.periodic_scheduler import PeriodicScheduler, schedule
 
@@ -151,5 +153,88 @@ def test_worker_start_failure_keeps_timer(monkeypatch):
         )
         assert attempts["n"] == 1, "the fake never intercepted the callback worker"
         assert not handle.cancelled
+    finally:
+        handle.cancel(wait=1.0)
+
+
+def test_schedule_does_not_hold_cond_across_timer_thread_start(monkeypatch):
+    sched = PeriodicScheduler()
+    real_thread = threading.Thread
+    start_entered = threading.Event()
+    release_start = threading.Event()
+    starts = {"n": 0}
+
+    class StalledThread:
+        ident = None
+
+        def start(self):
+            starts["n"] += 1
+            start_entered.set()
+            assert release_start.wait(5.0)
+
+        def is_alive(self):
+            return False
+
+    def fake_thread(*args, **kwargs):
+        if kwargs.get("target") == sched._run:
+            return StalledThread()
+        return real_thread(*args, **kwargs)
+
+    monkeypatch.setattr(periodic_scheduler.threading, "Thread", fake_thread)
+    first_done = threading.Event()
+    second_done = threading.Event()
+
+    def do_schedule(done):
+        sched.schedule(lambda: None, 10.0)
+        done.set()
+
+    first = real_thread(target=do_schedule, args=(first_done,), daemon=True)
+    first.start()
+    second = real_thread(target=do_schedule, args=(second_done,), daemon=True)
+    try:
+        assert start_entered.wait(2.0), "timer thread start was never attempted"
+        second.start()
+        assert second_done.wait(0.5), (
+            "schedule() blocked while another caller was starting the timer thread"
+        )
+        assert starts["n"] == 1, (
+            "concurrent schedule() calls started duplicate timer threads"
+        )
+    finally:
+        release_start.set()
+        first_done.wait(2.0)
+        second_done.wait(2.0)
+
+
+def test_schedule_recovers_after_timer_thread_start_failure(monkeypatch):
+    sched = PeriodicScheduler()
+    real_thread = threading.Thread
+    attempts = {"n": 0}
+
+    class Boom:
+        ident = None
+
+        def start(self):
+            raise RuntimeError("no threads")
+
+        def is_alive(self):
+            return False
+
+    def flaky(*args, **kwargs):
+        if kwargs.get("target") == sched._run and attempts["n"] == 0:
+            attempts["n"] += 1
+            return Boom()
+        return real_thread(*args, **kwargs)
+
+    monkeypatch.setattr(periodic_scheduler.threading, "Thread", flaky)
+    with pytest.raises(RuntimeError, match="no threads"):
+        sched.schedule(lambda: None, 0.01)
+    fired: list = []
+    handle = sched.schedule(lambda: fired.append(1), 0.01)
+    try:
+        assert _wait_until(lambda: bool(fired)), (
+            "scheduler did not restart after a start failure"
+        )
+        assert attempts["n"] == 1
     finally:
         handle.cancel(wait=1.0)

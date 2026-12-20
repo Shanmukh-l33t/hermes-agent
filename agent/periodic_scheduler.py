@@ -66,15 +66,39 @@ class PeriodicScheduler:
         self._heap: list = []  # (due, seq, handle)
         self._seq = itertools.count()
         self._thread: Optional[threading.Thread] = None
+        self._starting = False
 
     def schedule(self, fn: Callable[[], object], interval: float) -> ScheduledHandle:
         handle = ScheduledHandle(self, fn, float(interval))
+        thread = None
         with self._cond:
             self._requeue(handle)
-            if self._thread is None or not self._thread.is_alive():
-                self._thread = threading.Thread(target=self._run, name=_THREAD_NAME, daemon=True)
-                self._thread.start()
+            current = self._thread
+            if current is None or (not self._starting and not current.is_alive()):
+                thread = self._thread = threading.Thread(
+                    target=self._run, name=_THREAD_NAME, daemon=True
+                )
+                self._starting = True
             self._cond.notify()
+        if thread is not None:
+            try:
+                thread.start()
+            except Exception:
+                with self._cond:
+                    if self._thread is thread:
+                        self._thread = None
+                    self._starting = False
+                    self._retire(handle)
+                    self._cond.notify()
+                logger.warning(
+                    "failed to start periodic scheduler thread; %r was not scheduled",
+                    fn,
+                    exc_info=True,
+                )
+                raise
+            with self._cond:
+                if self._thread is thread:
+                    self._starting = False
         return handle
 
     def _cancel(self, handle: ScheduledHandle, wait: Optional[float]) -> None:
@@ -82,32 +106,42 @@ class PeriodicScheduler:
             self._retire(handle)
             self._cond.notify()
             runner = handle._runner
-        if wait and runner is not None and threading.current_thread() is not runner:
+        if (
+            wait
+            and runner is not None
+            and threading.current_thread() is not runner
+            and runner.ident is not None
+        ):
             runner.join(wait)
 
     def _dispatch(self, handle: ScheduledHandle) -> None:
-        """Start ``handle``'s body on its own worker.  Called with ``_cond`` held
-        so ``cancel`` can never observe a half-set runner."""
-        runner = threading.Thread(
-            target=self._run_callback,
-            args=(handle, handle._fn, handle._context),
-            name=f"{_CALLBACK_THREAD_PREFIX}-{id(handle):x}",
-            daemon=True,
-        )
-        handle._runner = runner
+        """Start ``handle``'s body on its own worker.  Called without ``_cond``
+        held: thread creation can block, and must never hold the shared lock."""
+        with self._cond:
+            if handle._cancelled:
+                return
+            fn, context = handle._fn, handle._context
+            runner = threading.Thread(
+                target=self._run_callback,
+                args=(handle, fn, context),
+                name=f"{_CALLBACK_THREAD_PREFIX}-{id(handle):x}",
+                daemon=True,
+            )
+            handle._runner = runner
         try:
             runner.start()
         except Exception:
-            handle._runner = None
-            logger.warning(
-                "failed to start periodic callback worker %r; retrying in %s s",
-                handle._fn,
-                handle._interval,
-                exc_info=True,
-            )
-            if not handle._cancelled:
-                self._requeue(handle)
-                self._cond.notify()
+            with self._cond:
+                handle._runner = None
+                logger.warning(
+                    "failed to start periodic callback worker %r; retrying in %s s",
+                    fn,
+                    handle._interval,
+                    exc_info=True,
+                )
+                if not handle._cancelled:
+                    self._requeue(handle)
+                    self._cond.notify()
 
     @staticmethod
     def _retire(handle: ScheduledHandle) -> None:
@@ -122,6 +156,8 @@ class PeriodicScheduler:
         heapq.heappush(self._heap, (time.monotonic() + handle._interval, next(self._seq), handle))
 
     def _run_callback(self, handle: ScheduledHandle, fn: Callable[[], object], context: Context) -> None:
+        if handle._cancelled:
+            return
         stop = False
         try:
             stop = context.run(fn) is False
@@ -152,8 +188,8 @@ class PeriodicScheduler:
                         self._cond.wait(delay)
                         continue
                     heapq.heappop(self._heap)
-                    self._dispatch(handle)
                     break
+            self._dispatch(handle)
 
 
 _DEFAULT = PeriodicScheduler()
