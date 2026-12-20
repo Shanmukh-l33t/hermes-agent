@@ -720,9 +720,8 @@ export function ContribWiring({ children }: { children: ReactNode }) {
       setWorkspaceScope('sessions')
 
       if (options?.openTab && mainChatOccupied(activeSessionIdRef.current, $selectedStoredSessionId.get())) {
-        void openNewSessionTile('center', {
+        openNewSessionTabFor(openNewSessionTile, {
           cwd: path,
-          listed: false,
           ...(owner && { profile: owner.profile, route: owner })
         })
 
