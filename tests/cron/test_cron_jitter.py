@@ -203,6 +203,40 @@ def test_spread_offset_is_stable_across_restarts_for_irregular_cron(hermes_env, 
     assert first == second
 
 
+def test_grace_minutes_override_does_not_hold_a_five_minute_job_past_its_cadence(hermes_env, monkeypatch):
+    from cron import occurrences as o
+
+    slot = "2026-12-20T12:00:00+00:00"
+    due = datetime.fromisoformat(slot)
+    job = {
+        "id": "abc123def456",
+        "next_run_at": slot,
+        "schedule": {"kind": "cron", "expr": "*/5 * * * *"},
+        "grace_minutes": 60,
+        "jitter_seconds": 3600,
+    }
+    monkeypatch.setattr(o, "_spread_salt", lambda: "0123456789abcdef0123456789abcdef")
+    offset = o.spread_offset_seconds(job, slot)
+    assert offset + 60 < 300
+    assert o.spread_holds(job, due, due + timedelta(minutes=4)) is False
+
+
+def test_every_minute_job_with_large_jitter_is_never_held_past_the_next_slot(hermes_env, monkeypatch):
+    from cron import occurrences as o
+
+    slot = "2026-12-20T12:00:00+00:00"
+    due = datetime.fromisoformat(slot)
+    job = {
+        "id": "abc123def456",
+        "next_run_at": slot,
+        "schedule": {"kind": "cron", "expr": "* * * * *"},
+        "jitter_seconds": 3600,
+    }
+    monkeypatch.setattr(o, "_spread_salt", lambda: "0123456789abcdef0123456789abcdef")
+    assert o.spread_offset_seconds(job, slot) == 0
+    assert o.spread_holds(job, due, due) is False
+
+
 def test_held_jittered_job_is_not_flagged_overdue_in_list_or_doctor(hermes_env, monkeypatch):
     from cron.occurrences import spread_offset_seconds
     from hermes_cli.cron import _next_run_overdue_issue, _next_run_row
