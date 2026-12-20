@@ -132,6 +132,10 @@ def resolve_voice_live_status(voice: Optional[dict[str, Any]] = None) -> dict[st
         **active,
         "greeting": bool(greeting_text(voice)),
         "engines": engines,
+        # Pre-engine pickers read these keys (or the top-level fields when absent) as engine
+        # readiness; chained must not hide a configured engine (#171710).
+        "gpt_live": engines["gpt-live"],
+        "gemini_live": engines["gemini-live"],
     }
 
 

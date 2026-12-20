@@ -125,6 +125,16 @@ def test_an_explicit_engine_is_kept_even_without_its_key(keys):
     assert "OpenAI" in status["reason"]
 
 
+@pytest.mark.parametrize("engine", ("gpt-live", "gemini-live"))
+def test_pre_engine_pickers_still_see_an_engine_ready_while_voice_chat_is_chained(keys, engine):
+    """An older client reads ``gpt_live`` / ``gemini_live`` (or the top-level fields when they are
+    absent). Switching Voice Chat to chained must not hide a configured GPT-Live (#171710)."""
+    keys.available = {engine}
+    status = resolve_voice_live_status({"voice_chat_mode": "chained"})
+    legacy_key = engine.replace("-", "_")
+    assert (status.get(legacy_key) or status)["available"] is True
+
+
 @pytest.mark.parametrize("raw, expected", [
     (None, "auto"), ("", "auto"), ("Grok", "grok-live"), ("gemini_live", "gemini-live"),
     ("GPT-Live", "gpt-live"), ("chained", "chained"), ("loud", "chained"),
