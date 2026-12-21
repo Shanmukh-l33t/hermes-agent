@@ -31,6 +31,32 @@ def test_idle_prefix_probe_seeks_key_index(tmp_path, monkeypatch, prefix):
         assert "SCAN state_meta" not in plan
 
 
+def test_prompt_ledger_prefix_seeks_only_the_prompt_range(tmp_path, monkeypatch):
+    with open_persistence(profile_scope(home=tmp_path)) as store:
+        holder = raw_holder(store)
+        holder._execute_write(lambda conn: conn.executemany(
+            "INSERT INTO state_meta(key, value) VALUES (?, ?)",
+            [(f"gateway.admission.result.v1.{i:032x}", "x") for i in range(2000)]
+            + [(f"gateway.prompts.v1.{i}", "p") for i in range(20)]))
+        read_all = holder._read_all
+        captured = []
+
+        def capture(sql, params=()):
+            captured.append((sql, params))
+            return read_all(sql, params)
+
+        monkeypatch.setattr(holder, "_read_all", capture)
+        assert len(holder.list_meta_prefix("gateway.prompts.v1.", exact_case=True)) == 20
+        (sql, params), = captured
+        with holder._read_ctx() as conn:
+            plan = "\n".join(row[3] for row in conn.execute("EXPLAIN QUERY PLAN " + sql, params))
+            inside = conn.execute(
+                "SELECT count(*) FROM state_meta WHERE key >= ? AND key < ?", params).fetchone()[0]
+        assert "SEARCH state_meta USING INDEX" in plan
+        assert "SCAN state_meta" not in plan
+        assert (inside, params) == (20, ("gateway.prompts.v1.", "gateway.prompts.v1/"))
+
+
 # The characters the range builder treats specially (NUL ends LIKE's C string, its UTF-8 reader folds
 # U+FFFE/U+FFFF to U+FFFD, U+10FFFF has no successor, U+D800 is skipped), with case pairs and LIKE metachars.
 _EDGE_ALPHABET = ("a", "A", "b", ":", "_", "%", "\\", "\0", "\ud7ff", "\ue000",

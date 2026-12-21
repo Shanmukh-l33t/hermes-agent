@@ -71,12 +71,14 @@ class InMemoryStateMetaRepository:
             self.set(key, encode(state.snapshot["meta"].get("admissions_seq", 0)))
             return True
 
-    def list_prefix(self, prefix: str) -> tuple[StateMetaEntry, ...]:
+    def list_prefix(self, prefix: str, *, exact_case: bool = False) -> tuple[StateMetaEntry, ...]:
         scope = self._backend.scope
         require_key(prefix)
         table = state_meta_table(self._backend, scope)
-        folded = _fold(prefix)
         # Insertion order (``set`` on a stored key keeps its place), as the SQLite table scan reads.
+        if exact_case:
+            return tuple(StateMetaEntry(key=key, value=value) for key, value in table.items() if key[:len(prefix)] == prefix)
+        folded = _fold(prefix)
         return tuple(StateMetaEntry(key=key, value=value) for key, value in table.items() if _fold(key[:len(prefix)]) == folded)
 
 

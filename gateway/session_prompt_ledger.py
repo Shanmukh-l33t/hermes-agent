@@ -241,10 +241,12 @@ def reconcile_at_boot(state_meta, *, epoch, now) -> int:
     """At owner start: every open approval of an earlier epoch becomes ``invalidated`` and every open
     prompt past its deadline ``expired``. Returns how many sessions' records changed."""
     changed = 0
-    for entry in state_meta.list_prefix(KEY_PREFIX):
+    # Writers store KEY_PREFIX verbatim, so seek its exact-case range: the case-folded bound
+    # stops at four letters ("gate") and walks every gateway.* key.
+    for entry in state_meta.list_prefix(KEY_PREFIX, exact_case=True):
         session_id = entry.key[len(KEY_PREFIX):]
-        if not session_id or not entry.key.startswith(KEY_PREFIX):
-            continue  # the prefix read matches ASCII letters either case; only this module's keys
+        if not session_id:
+            continue  # a bare prefix key names no session
 
         def change(records):
             return (records, True) if _reconcile_records(records, epoch=epoch, now=now) else (None, False)

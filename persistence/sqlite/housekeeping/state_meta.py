@@ -53,12 +53,13 @@ class SQLiteStateMetaRepository:
 
             return holder._execute_write(write)
 
-    def list_prefix(self, prefix: str) -> tuple[StateMetaEntry, ...]:
+    def list_prefix(self, prefix: str, *, exact_case: bool = False) -> tuple[StateMetaEntry, ...]:
         if not prefix:
             raise ValueError("state_meta prefix must be non-empty")
         with translated():
-            rows = self._store.holder().list_meta_prefix(prefix)
-        # The store's LIKE folds ASCII case and returns stored (rowid) order.
+            rows = self._store.holder().list_meta_prefix(prefix, exact_case=exact_case)
+        # The store's LIKE folds ASCII case unless the caller asked for an exact-case seek;
+        # both return stored (rowid) order.
         return tuple(StateMetaEntry(key, value) for key, value in rows)
 
 

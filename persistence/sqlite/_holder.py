@@ -31,7 +31,8 @@ from typing import Any, Callable, Generator, Literal, Optional, Protocol, TypeVa
 from hermes_constants import mkdir_under_hermes_home
 from persistence.core.io_guard import check_storage_io
 from persistence.sqlite._state.common import (
-    escape_like as _escape_like, key_prefix_ranges_casefold, stat_db_file_identity as _stat_db_file_identity,
+    escape_like as _escape_like, key_prefix_range, key_prefix_ranges_casefold,
+    stat_db_file_identity as _stat_db_file_identity,
 )
 from persistence.sqlite._state.holders import read_only_db_uri
 from persistence.sqlite._state.health import (
@@ -1655,25 +1656,34 @@ class StoreHolder:
         return self._write_rowcount(
             "UPDATE state_meta SET value = ? WHERE key = ? AND value = ?", (value, key, expected)) == 1
 
-    def list_meta_prefix(self, prefix: str) -> list[tuple[str, str]]:
-        """Literal prefix matches, ASCII case folded, in stored (rowid) order.
+    def list_meta_prefix(self, prefix: str, *, exact_case: bool = False) -> list[tuple[str, str]]:
+        """Literal prefix matches in stored (rowid) order; ASCII letters match either case.
 
         Index-bounded leading variants narrow the read; escaped LIKE is the exact filter.
+        ``exact_case`` serves callers whose prefix is a constant every writer uses as-is: it
+        seeks one range for the whole prefix. The case-folded bound stops at 16 variants (four
+        ASCII letters), so a shared leading segment like ``gateway.`` can still walk the table.
         """
         if not prefix:
             return []
-        ranges = key_prefix_ranges_casefold(prefix)
-        params = (_escape_like(prefix) + "%",)
-        if not ranges:
+        if exact_case:
             rows = self._read_all(
-                "SELECT key, value FROM state_meta WHERE key LIKE ? ESCAPE '\\'", params,
+                "SELECT rowid, key, value FROM state_meta WHERE key >= ? AND key < ?",
+                key_prefix_range(prefix),
             )
-            return [(row[0], row[1]) for row in rows]
-        bounds = " OR ".join("(key >= ? AND key < ?)" for _ in ranges)
-        rows = self._read_all(
-            "SELECT rowid, key, value FROM state_meta WHERE key LIKE ? ESCAPE '\\' AND (" + bounds + ")",
-            (*params, *(bound for pair in ranges for bound in pair)),
-        )
+        else:
+            ranges = key_prefix_ranges_casefold(prefix)
+            params = (_escape_like(prefix) + "%",)
+            if not ranges:
+                rows = self._read_all(
+                    "SELECT key, value FROM state_meta WHERE key LIKE ? ESCAPE '\\'", params,
+                )
+                return [(row[0], row[1]) for row in rows]
+            bounds = " OR ".join("(key >= ? AND key < ?)" for _ in ranges)
+            rows = self._read_all(
+                "SELECT rowid, key, value FROM state_meta WHERE key LIKE ? ESCAPE '\\' AND (" + bounds + ")",
+                (*params, *(bound for pair in ranges for bound in pair)),
+            )
         # SQL ORDER BY rowid makes SQLite abandon the key index for a table scan.
         rows.sort(key=lambda row: row[0])
         return [(row[1], row[2]) for row in rows]

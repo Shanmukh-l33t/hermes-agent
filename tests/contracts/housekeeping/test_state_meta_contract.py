@@ -133,6 +133,23 @@ def test_list_prefix_is_scope_isolated(backend, scope_a, scope_b):
     assert [e.key for e in store_b.state_meta.list_prefix("loop:")] == ["loop:only-b"]
 
 
+def test_list_prefix_exact_case_matches_only_the_prefix_as_written(backend, scope_a):
+    from persistence.housekeeping.state_meta import StateMetaEntry
+
+    repo = backend.open(scope_a).state_meta
+    repo.set("gateway.prompts.v1.s1", "1")
+    repo.set("Gateway.prompts.v1.s2", "2")
+    repo.set("gateway.admission.result.v1.x", "3")
+    # CONTRACT: exact_case matches the prefix as written; a shared leading segment does not widen the read.
+    assert repo.list_prefix("gateway.prompts.v1.", exact_case=True) == (StateMetaEntry("gateway.prompts.v1.s1", "1"),)
+    # CONTRACT: the default read still folds ASCII letters either case.
+    assert [e.key for e in repo.list_prefix("gateway.prompts.v1.")] == [
+        "gateway.prompts.v1.s1", "Gateway.prompts.v1.s2"]
+    # CONTRACT: exact_case does not relax the non-empty prefix boundary.
+    with pytest.raises(ValueError):
+        repo.list_prefix("", exact_case=True)
+
+
 def test_meta_can_capture_the_admission_boundary_on_a_conditional_write(backend, scope_a):
     from tests.contracts.authority.test_admissions_contract import _admit, _seed
 

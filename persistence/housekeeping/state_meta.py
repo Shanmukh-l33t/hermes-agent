@@ -56,6 +56,6 @@ class StateMetaRepository(Protocol):
         """
         ...
 
-    def list_prefix(self, prefix: str) -> tuple[StateMetaEntry, ...]:
-        """Every key in this scope that starts with ``prefix`` (wildcard characters are literal; ASCII letters match either case, every other character only itself), with its value, in the order the keys were first stored (``set`` on a stored key keeps its place); an unmatched prefix reads an empty tuple. Empty ``prefix`` raises ``ValueError`` before any store access: this is a bounded read, never an enumeration. Read-only assemblies serve this read."""
+    def list_prefix(self, prefix: str, *, exact_case: bool = False) -> tuple[StateMetaEntry, ...]:
+        """Every key in this scope that starts with ``prefix`` (wildcard characters are literal; ASCII letters match either case, every other character only itself), with its value, in the order the keys were first stored (``set`` on a stored key keeps its place); an unmatched prefix reads an empty tuple. Empty ``prefix`` raises ``ValueError`` before any store access: this is a bounded read, never an enumeration. Read-only assemblies serve this read. ``exact_case=True`` matches only the prefix as written, for callers whose prefix is a constant every writer uses as-is; the case-folded bound stops at 16 variants (four ASCII letters), so a shared leading segment like ``gateway.`` would otherwise walk the table."""
         ...
