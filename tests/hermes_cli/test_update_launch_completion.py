@@ -543,7 +543,7 @@ def test_supervised_launch_leaves_a_pending_tail_to_the_cli(
     monkeypatch.delenv("HERMES_S6_SUPERVISED_CHILD", raising=False)
     monkeypatch.setenv(marker, value)
 
-    assert venv_sync.prepare_launch(root, ["gateway", "run"]) is None
+    assert venv_sync.prepare_launch(root, []) is None  # a non-host launch: supervised marker alone decides
     if owed_by_cli:
         assert completion_tail == []
         assert pending.is_file(), "a supervised child discharged an obligation the CLI still owes"

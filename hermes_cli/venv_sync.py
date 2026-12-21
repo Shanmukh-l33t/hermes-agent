@@ -169,6 +169,16 @@ def _is_read_only_gateway_status(command: list[str]) -> bool:
     return command[:2] == ["gateway", "status"]
 
 
+def _is_runtime_host_launch(command: list[str]) -> bool:
+    """Whether *command* is a long-lived gateway/serve/dashboard launch.
+
+    Its manager restarts it on every boot, so it leaves the product-build tail to
+    ``hermes update`` instead of running it (and owning the install lock) inside the host.
+    """
+    return (command[:1] == ["gateway"] and (len(command) == 1 or command[1] == "run")) \
+        or command[:1] in (["serve"], ["dashboard"])
+
+
 def completion_pending_path(project_root: Path) -> Path:
     """Marker for a source update whose dependency sync committed but whose tail
     (launchers, products, maintenance) has not finished.
@@ -663,6 +673,8 @@ def prepare_launch(project_root: Path, argv: list[str]) -> Path | None:
     A supervised child leaves that tail to ``hermes update`` when its dependencies
     are current: its manager restarts it on every start, so a sticky marker would
     re-run the tail (and its environment builds) on each boot until the disk fills.
+    A long-lived runtime host (gateway run, serve, dashboard) leaves the tail to
+    ``hermes update`` too: it must not own the update lock for its own lifetime.
     Return the store interpreter when this process must restart cleanly.
     """
     import os
@@ -711,7 +723,8 @@ def prepare_launch(project_root: Path, argv: list[str]) -> Path | None:
     if owner is not None:
         return _prepare_borrowed_launch(root, owner, current=current)
     pending = completion_pending_path(root)
-    owed_to_cli = current and pending.is_file() and _supervised_child()
+    runtime_host = _is_runtime_host_launch(command)
+    owed_to_cli = current and pending.is_file() and (_supervised_child() or runtime_host)
     if not _may_retry_completion(root, command, current=current):
         if not current:
             # No repair ran, so this install is exactly as stale as it was: a relaunch would land
@@ -749,7 +762,8 @@ def prepare_launch(project_root: Path, argv: list[str]) -> Path | None:
                 if not lock.acquire_checkout(root):
                     raise RuntimeError("an update is still running; wait for it to exit, then relaunch Hermes")
                 forget_launch_currency()
-                _finish_source_update(root, current=current, pending=pending)
+                _finish_source_update(root, current=current, pending=pending,
+                                      leave_tail=runtime_host and not _supervised_child())
         finally:
             lock.release()
     python = resolve_store_python(root)
@@ -819,7 +833,7 @@ def _prepare_borrowed_launch(root: Path, owner: Path, *, current: bool) -> Path 
     return python if not current or not same else None
 
 
-def _finish_source_update(root: Path, *, current: bool, pending: Path) -> None:
+def _finish_source_update(root: Path, *, current: bool, pending: Path, leave_tail: bool = False) -> None:
     """Sync dependencies when they are stale, then run the tail the marker still owes."""
     import sys
     from hermes_cli._early_recovery import _marker_owner_is_live
@@ -846,12 +860,16 @@ def _finish_source_update(root: Path, *, current: bool, pending: Path) -> None:
         if completed:
             clear_completion(root)
             return
+        if leave_tail:
+            return  # deps synced; a runtime host serves now, `hermes update` owes the tail
     elif _tree_matches_completed_stamp(root):
         # The stamp names HEAD, so the last install/update already built this tree:
         # a pending marker is a leftover from a previous home/install, not an
         # interrupted update, and owing nothing is quieter than announcing one.
         clear_completion(root)
         return
+    elif leave_tail:
+        return  # a runtime host serves on the synced dependencies; `hermes update` owes the tail
     else:
         print("hermes: finishing an interrupted source update...", file=sys.stderr, flush=True)
     # Sync commits the dependency generation, but a source update also owes

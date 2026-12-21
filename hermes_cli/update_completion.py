@@ -9,12 +9,19 @@ from __future__ import annotations
 import codecs
 import json
 import os
+import queue
 import runpy
 import signal
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import threading
+import time
+
+#: A completion child that prints nothing for this long has stalled: a wedged worker holding
+#: the checkout lock must not keep the update (or the next launch) down forever.
+COMPLETION_IDLE_TIMEOUT_SECONDS = 15 * 60
 
 
 def _write_json(path: Path, data: dict) -> None:
@@ -108,16 +115,40 @@ def run_completion(request: dict) -> dict:
         if os.name == "nt":
             proc.stdin.close()  # immediate EOF, never a wait no writer can end
         decoder = codecs.getincrementaldecoder("utf-8")("replace")
+        chunks: queue.Queue[bytes | None] = queue.Queue()
+        idle_timeout = COMPLETION_IDLE_TIMEOUT_SECONDS
+
+        def pump():
+            try:
+                while True:
+                    chunk = proc.stdout.read1(8192)
+                    chunks.put(chunk or None)
+                    if not chunk:
+                        break
+            except (OSError, ValueError):
+                chunks.put(None)
+
+        reader = threading.Thread(  # health: allow HX012 -- stdlib-only parent; reads one child pipe, no profile scope
+            target=pump, daemon=True)
+        reader.start()
         try:
             # A failure here unwinds through the cleanup below, never orphans the child.
             if os.name != "posix":
                 _bind_and_resume(proc, request, request_path)
+            deadline = time.monotonic() + idle_timeout
             while True:
-                chunk = proc.stdout.read1(8192)
-                sys.stdout.write(decoder.decode(chunk, final=not chunk))
-                sys.stdout.flush()
-                if not chunk:
+                try:
+                    chunk = chunks.get(timeout=max(0.0, deadline - time.monotonic()))
+                except queue.Empty:
+                    raise TimeoutError(
+                        f"completion produced no output for {int(idle_timeout)}s; stopping its process tree")
+                if chunk is None:
+                    sys.stdout.write(decoder.decode(b"", final=True))
+                    sys.stdout.flush()
                     break
+                sys.stdout.write(decoder.decode(chunk, final=False))
+                sys.stdout.flush()
+                deadline = time.monotonic() + idle_timeout
             code = proc.wait()
         except BaseException as exc:
             # This group/retained process handle belongs exclusively to us.
