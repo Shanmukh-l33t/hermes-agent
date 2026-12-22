@@ -61,8 +61,9 @@ def test_each_route_gets_exactly_the_carriers_it_reads(provider, base_url, model
     if "reasoning_content" in expected:
         assert turn["reasoning_content"] == "thought"
     assert "extra_content" not in turn["tool_calls"][0]  # Gemini routes only
-    # A reasoning-less turn is never padded outside the must-echo tier.
-    assert "reasoning_content" not in bare
+    # A reasoning-less turn is padded only on the must-echo tier.
+    pad = reasoning_replay_route("chat_completions", provider, model, base_url).pad
+    assert bare.get("reasoning_content") == (" " if pad else None)
     assert _TURN["reasoning_details"] is _DETAILS and "reasoning" in _TURN  # history untouched
 
 

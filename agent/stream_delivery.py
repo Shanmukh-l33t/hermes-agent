@@ -184,6 +184,7 @@ class StreamDeliveryMixin:
         self._native_reasoning_streamed = False
         # Next stream re-reads plugins.stream_reasoning_deltas (config edits land per request).
         self._stream_reasoning_hooks_enabled = None
+        self._current_streamed_assistant_reasoning = ""
 
         def deliver(tail: str) -> None:
             # Recorded only once shown (as ``_fire_stream_delta``): a held tail must not become an
@@ -223,6 +224,17 @@ class StreamDeliveryMixin:
     @_current_streamed_assistant_text.setter
     def _current_streamed_assistant_text(self, value: str) -> None:
         self._streamed_assistant_text_parts = [value] if value else []
+
+    @property
+    def _current_streamed_assistant_reasoning(self) -> str:
+        """Reasoning streamed so far this model response, native or inline-scraped
+        (``_fire_reasoning_delta`` accumulates it); persisted onto an interrupted row."""
+        parts = getattr(self, "_streamed_reasoning_parts", None)
+        return "".join(parts) if parts else ""
+
+    @_current_streamed_assistant_reasoning.setter
+    def _current_streamed_assistant_reasoning(self, value: str) -> None:
+        self._streamed_reasoning_parts = [value] if value else []
 
     def _record_streamed_assistant_text(self, text: str) -> None:
         """Accumulate visible assistant text emitted through stream callbacks (superseded writers excluded)."""
@@ -491,6 +503,11 @@ class StreamDeliveryMixin:
             # ``<think>`` forwarding.
             self._note_dropped_stream_writer("_fire_reasoning_delta")
             return
+        if isinstance(text, str) and text:
+            parts = getattr(self, "_streamed_reasoning_parts", None)
+            if parts is None:
+                parts = self._streamed_reasoning_parts = []
+            parts.append(text)
         if not inline:
             self._native_reasoning_streamed = True
         if not inline or getattr(self, "reasoning_callback", None) is not None:  # inline <think>: only where shown

@@ -20,7 +20,14 @@ _INTERRUPTED_PLACEHOLDER = "[interrupt: no assistant output for this turn]"
 _LEGACY_INTERRUPTED_PLACEHOLDER = "[response interrupted]"
 
 
-def hidden_interrupt_placeholder_row() -> dict:
+def hidden_interrupt_placeholder_row(reasoning: str = "") -> dict:
     """A fresh assistant row that is invisible in transcripts but carries the placeholder as its
-    non-empty ``api_content``, so the pre-call sanitizer does not re-heal it every call (#88955)."""
-    return {"role": "assistant", "content": "", "display_kind": "hidden", "api_content": _INTERRUPTED_PLACEHOLDER}
+    non-empty ``api_content``, so the pre-call sanitizer does not re-heal it every call (#88955).
+
+    ``reasoning`` keeps streamed reasoning on the row in ``reasoning_content`` and ``reasoning``
+    only, never in ``content``/``api_content``; empty reasoning keeps the legacy shape."""
+    row = {"role": "assistant", "content": "", "display_kind": "hidden", "api_content": _INTERRUPTED_PLACEHOLDER}
+    if isinstance(reasoning, str) and reasoning.strip():
+        row["reasoning_content"] = reasoning
+        row["reasoning"] = reasoning
+    return row

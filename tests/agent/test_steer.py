@@ -377,6 +377,7 @@ class TestActiveTurnRedirectCheckpoint:
             agent = _bare_agent()
             # Simulate a surface having displayed reasoning this turn.
             agent._current_streamed_reasoning_text = "SECRET chain of thought."
+            agent._current_streamed_assistant_reasoning = "SECRET chain of thought."
             agent._current_streamed_assistant_text = "Visible draft."
             messages = [{"role": "user", "content": "start"}]
             if tail_role == "assistant":

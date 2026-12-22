@@ -341,7 +341,8 @@ def _apply_active_turn_redirect(agent: Any, messages: list[dict[str, Any]], text
     visible = agent._strip_think_blocks(getattr(agent, "_current_streamed_assistant_text", "") or "").strip()
 
     checkpoint_parts = [_INTERRUPT_SCAFFOLD_MARKER]
-    if is_runaway_repetition(visible):
+    _runaway = is_runaway_repetition(visible)
+    if _runaway:
         # Runaway shape only (a correct batch-style partial stays replayable): the looped bytes must
         # reach neither the replayed correction nor the placeholder below (empty ``visible`` takes
         # the hidden shape).
@@ -351,6 +352,7 @@ def _apply_active_turn_redirect(agent: Any, messages: list[dict[str, Any]], text
         checkpoint_parts += ["Visible response before the interruption:", visible]
     checkpoint = "\n\n".join(checkpoint_parts)
     correction = f"[Context from the interrupted assistant response]\n{checkpoint}\n\n{text}"
+    _reasoning = "" if _runaway else (getattr(agent, "_current_streamed_assistant_reasoning", "") or "").strip()
 
     # The live tail is normally user or tool, so an assistant placeholder + correction
     # keeps strict alternation; if the tail is already assistant, the checkpoint is folded
@@ -359,8 +361,15 @@ def _apply_active_turn_redirect(agent: Any, messages: list[dict[str, Any]], text
     # is substituted back into content on replay (#81841).
     if not (messages and messages[-1].get("role") == "assistant"):
         # Hidden row with a neutral api_content (#88955). Never _INTERRUPT_SCAFFOLD_MARKER:
-        # as assistant text the model echoes it (#81841).
-        append_message(messages, {"role": "assistant", "content": visible} if visible else hidden_interrupt_placeholder_row())
+        # as assistant text the model echoes it (#81841). Streamed reasoning rides its own keys.
+        if visible:
+            _row = {"role": "assistant", "content": visible}
+            if _reasoning:
+                _row["reasoning_content"] = _reasoning
+                _row["reasoning"] = _reasoning
+            append_message(messages, _row)
+        else:
+            append_message(messages, hidden_interrupt_placeholder_row(reasoning=_reasoning))
     # Transcript shows the user's own words; the provider replays the scaffolded form.
     row = {"role": "user", "content": text, "api_content": correction}
     from agent.interrupt_control import stage_redirect_row
@@ -376,6 +385,7 @@ def _apply_active_turn_redirect(agent: Any, messages: list[dict[str, Any]], text
     # delta1 and 'Let me check' as delta2 — the regex erased delta1, so downstream state machines never
     # learned a block was open and leaked delta2 as content).
     agent._current_streamed_assistant_text = ""
+    agent._current_streamed_assistant_reasoning = ""
     agent._stream_needs_break = True
 
 
