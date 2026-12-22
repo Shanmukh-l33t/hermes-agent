@@ -47,10 +47,12 @@ RUN apt-get -o Acquire::Retries=3 update && \
 FROM debian:trixie-20261020@sha256:4c25275446ca371766b8b093c696782eabce06263fccacb8d5d813b3dc44b308 AS runtime_base
 
 # Disable Python stdout buffering to ensure logs are printed immediately.
-# Do not write .pyc files at runtime: /opt/hermes is immutable in the
-# published container and writable state belongs under /opt/data.
+# Leave bytecode writes enabled: the minted launcher points
+# PYTHONPYCACHEPREFIX at $HOME/.cache/hermes-pycache (under /opt/data), so the
+# cache warms there while the root-owned, go-w /opt/hermes tree stays
+# untouched. Disabling writes made every short-lived CLI process recompile its
+# whole import closure (#174359).
 ENV PYTHONUNBUFFERED=1
-ENV PYTHONDONTWRITEBYTECODE=1
 
 # The pm-pinned full Chromium lives in the managed tool store at
 # /opt/hermes/tools — outside the /opt/data volume mount, so the

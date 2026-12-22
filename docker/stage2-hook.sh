@@ -350,11 +350,12 @@ fi
 # --- Immutable install tree ---
 # Do not chown runtime code or dependency trees under $INSTALL_DIR back to the
 # hermes user. Hosted/container instances keep mutable state under
-# $HERMES_HOME (/opt/data) and run with PYTHONDONTWRITEBYTECODE. Keeping
-# /opt/hermes root-owned and non-writable prevents an agent session from
-# self-modifying the installed source, venv, TUI bundle, or node_modules and
-# bricking the gateway. On-demand dependency installs go to PM generations
-# under $HERMES_HOME/installs, never into this tree.
+# $HERMES_HOME (/opt/data) — bytecode caches included, sent there by the
+# launcher's PYTHONPYCACHEPREFIX. Keeping /opt/hermes root-owned and
+# non-writable prevents an agent session from self-modifying the installed
+# source, venv, TUI bundle, or node_modules and bricking the gateway. On-demand
+# dependency installs go to PM generations under $HERMES_HOME/installs, never
+# into this tree.
 
 # Trees the uid-hermes runtime must write that a root-run Hermes command leaves root-owned
 # (`docker exec` with HERMES_DOCKER_EXEC_AS_ROOT=1, `docker run --entrypoint` naming the venv

@@ -12,7 +12,10 @@ def test_container_sets_hosted_write_policy_env(product_image: str) -> None:
         # Opt-in extras install into PM generations under $HERMES_HOME, never
         # the sealed /opt/hermes tree, so the image must not refuse them.
         'test -z "${HERMES_DISABLE_LAZY_INSTALLS:-}" && '
-        'test "$PYTHONDONTWRITEBYTECODE" = "1"'
+        # Bytecode writes stay enabled so the launcher's PYTHONPYCACHEPREFIX
+        # ($HOME/.cache, under /opt/data) can warm; the go-w /opt/hermes tree
+        # stays read-only for the hermes user (#174359).
+        'test -z "${PYTHONDONTWRITEBYTECODE:-}"'
     )
     result = subprocess.run(
         ["docker", "run", "--rm", "--entrypoint", "sh", product_image, "-c", script],

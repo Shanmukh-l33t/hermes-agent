@@ -5,9 +5,8 @@ Build the real image and verify at runtime:
   1. /opt/hermes is not writable by the hermes user (immutable install tree)
   2. A stale "docker" stamp in $HERMES_HOME is healed (removed) on boot
 
-The hosted write-policy env (PYTHONDONTWRITEBYTECODE,
-HERMES_WRITE_SAFE_ROOT, ...) is covered by
-test_immutable_install_permissions.py.
+The hosted write-policy env (HERMES_WRITE_SAFE_ROOT, HERMES_HOME, ...) is
+covered by test_immutable_install_permissions.py.
 """
 from __future__ import annotations
 
