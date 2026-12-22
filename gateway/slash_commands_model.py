@@ -547,10 +547,13 @@ class GatewayModelCommandsMixin:
                 return await self._commit_model_switch(result, ctx, source=event.source, picker=True)
 
             async def _on_model_selected(_chat_id: str, model_id: str, provider_slug: str) -> str:
-                if profile_home is None:
-                    return await _picker_switch(model_id, provider_slug)
-                from gateway.run import _profile_runtime_scope
-                with _profile_runtime_scope(profile_home):
+                if profile_home is not None:
+                    from gateway.run import _profile_runtime_scope
+                    with _profile_runtime_scope(profile_home):
+                        return await _picker_switch(model_id, provider_slug)
+                # Delayed callback on a standalone gateway: bind the launch profile once it multiplexes.
+                from tui_gateway.launch_profile_policy import async_launch_profile_scope_if_multiplexed
+                async with async_launch_profile_scope_if_multiplexed():
                     return await _picker_switch(model_id, provider_slug)
 
             if await self._send_model_picker(event, ctx.source, adapter, ctx.session_key, listing_kwargs, _on_model_selected):
@@ -824,7 +827,10 @@ class GatewayModelCommandsMixin:
 
         before = self._session_model_overrides.get(session_key)
         if profile_home is None:
-            reply = await _switch()
+            # Delayed tap on a standalone gateway: bind the launch profile once it multiplexes.
+            from tui_gateway.launch_profile_policy import async_launch_profile_scope_if_multiplexed
+            async with async_launch_profile_scope_if_multiplexed():
+                reply = await _switch()
         else:
             from gateway.run import _profile_runtime_scope
             with _profile_runtime_scope(profile_home):
@@ -1079,8 +1085,11 @@ class GatewayModelCommandsMixin:
                 )
 
             if profile_home is None:
-                return _apply()
-            # Picker taps arrive after the command's profile scope has exited.
+                # Picker taps arrive after the command's profile scope has exited; on a standalone
+                # gateway bind the launch profile once the process multiplexes.
+                from tui_gateway.launch_profile_policy import async_launch_profile_scope_if_multiplexed
+                async with async_launch_profile_scope_if_multiplexed():
+                    return _apply()
             from gateway.run import _profile_runtime_scope
             with _profile_runtime_scope(profile_home):
                 return _apply()
