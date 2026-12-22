@@ -3,6 +3,58 @@
 """Shared helpers: paragraph iteration and run-preserving text replacement."""
 from __future__ import annotations
 
+import zipfile
+
+# A tiny .docx can inflate to gigabytes; cap expanded parts before reading.
+MAX_ZIP_PARTS = 10_000
+MAX_ZIP_MEMBER_BYTES = 100 * 1024 * 1024
+MAX_ZIP_TOTAL_BYTES = 500 * 1024 * 1024
+ZIP_CHUNK_BYTES = 1024 * 1024
+
+
+def check_zip_limits(zf: zipfile.ZipFile) -> None:
+    """Refuse declared part count, compression, or sizes past the limits."""
+    infos = zf.infolist()
+    if len(infos) > MAX_ZIP_PARTS:
+        raise ValueError("the package has too many parts")
+    total = 0
+    for info in infos:
+        if info.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+            # zipfile inflates bzip2/LZMA members in one step.
+            raise ValueError(f"{info.filename}: unsupported compression")
+        if info.file_size > MAX_ZIP_MEMBER_BYTES:
+            raise ValueError(
+                f"{info.filename}: the package expands past the size limit")
+        total += info.file_size
+        if total > MAX_ZIP_TOTAL_BYTES:
+            raise ValueError(
+                f"{info.filename}: the package expands past the size limit")
+
+
+def check_package_limits(path: str) -> None:
+    """Refuse a .docx package whose declared contents exceed the limits."""
+    with zipfile.ZipFile(path) as zf:
+        check_zip_limits(zf)
+
+
+def iter_zip_member(zf: zipfile.ZipFile, info: zipfile.ZipInfo,
+                    limit: int = MAX_ZIP_MEMBER_BYTES):
+    """Yield one member in chunks, refusing more than `limit` expanded bytes.
+
+    Central-directory sizes can lie, so count the bytes actually inflated.
+    """
+    remaining = limit
+    with zf.open(info) as src:
+        while True:
+            chunk = src.read(min(ZIP_CHUNK_BYTES, remaining + 1))
+            if not chunk:
+                return
+            if len(chunk) > remaining:
+                raise ValueError(
+                    f"{info.filename}: the package expands past the size limit")
+            remaining -= len(chunk)
+            yield chunk
+
 
 def iter_all_paragraphs(doc, include_headers_footers: bool = True):
     """Yield every paragraph in body, tables (recursively), headers, footers."""

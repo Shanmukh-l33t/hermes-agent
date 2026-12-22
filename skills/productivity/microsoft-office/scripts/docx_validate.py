@@ -29,6 +29,8 @@ import zipfile
 
 from lxml import etree
 
+from docx_common import check_zip_limits
+
 W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 PR = "http://schemas.openxmlformats.org/package/2006/relationships"
@@ -58,6 +60,12 @@ def validate(path: str) -> dict:
         zf = zipfile.ZipFile(path)
     except (OSError, zipfile.BadZipFile) as exc:
         _issue(issues, "error", "not-a-zip", str(exc))
+        return {"ok": False, "issues": issues}
+
+    try:
+        check_zip_limits(zf)
+    except ValueError as exc:
+        _issue(issues, "error", "package-limit", str(exc))
         return {"ok": False, "issues": issues}
 
     names = set(zf.namelist())

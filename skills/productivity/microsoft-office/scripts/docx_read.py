@@ -23,6 +23,11 @@ import zipfile
 
 from docx import Document
 
+from docx_common import (
+    MAX_ZIP_MEMBER_BYTES, MAX_ZIP_TOTAL_BYTES, check_package_limits,
+    check_zip_limits, iter_zip_member,
+)
+
 
 def cell_text(cell) -> str:
     """Flatten a cell's paragraphs and nested tables in document order."""
@@ -110,11 +115,17 @@ def extract_images(path: str, outdir: str) -> list:
     os.makedirs(outdir, exist_ok=True)
     written = []
     with zipfile.ZipFile(path) as zf:
-        for name in zf.namelist():
-            if name.startswith("word/media/"):
-                target = os.path.join(outdir, os.path.basename(name))
+        check_zip_limits(zf)
+        total = 0
+        for info in zf.infolist():
+            if info.filename.startswith("word/media/"):
+                target = os.path.join(outdir, os.path.basename(info.filename))
+                budget = max(0, min(MAX_ZIP_MEMBER_BYTES,
+                                    MAX_ZIP_TOTAL_BYTES - total))
                 with open(target, "wb") as f:
-                    f.write(zf.read(name))
+                    for chunk in iter_zip_member(zf, info, budget):
+                        f.write(chunk)
+                        total += len(chunk)
                 written.append(target)
     return written
 
@@ -126,14 +137,26 @@ def detect_revisions(path: str) -> dict:
     result = {k: False for k in markers}
     result["comments"] = False
     with zipfile.ZipFile(path) as zf:
-        names = zf.namelist()
-        result["comments"] = any(n.startswith("word/comments") for n in names)
-        for name in names:
-            if name.startswith("word/") and name.endswith(".xml"):
-                data = zf.read(name)
+        check_zip_limits(zf)
+        infos = zf.infolist()
+        result["comments"] = any(
+            i.filename.startswith("word/comments") for i in infos)
+        total = 0
+        overlap = max(len(m) for m in markers.values()) - 1
+        for info in infos:
+            name = info.filename
+            if not (name.startswith("word/") and name.endswith(".xml")):
+                continue
+            budget = max(0, min(MAX_ZIP_MEMBER_BYTES,
+                                MAX_ZIP_TOTAL_BYTES - total))
+            tail = b""
+            for chunk in iter_zip_member(zf, info, budget):
+                total += len(chunk)
+                data = tail + chunk
                 for key, marker in markers.items():
                     if marker in data:
                         result[key] = True
+                tail = data[-overlap:] if overlap else b""
     result["has_tracked_changes"] = any(
         result[k] for k in ("insertions", "deletions", "format_changes"))
     return result
@@ -159,6 +182,7 @@ def main() -> int:
         print(json.dumps(detect_revisions(args.path), ensure_ascii=False))
         return 0
 
+    check_package_limits(args.path)
     doc = Document(args.path)
     if args.text:
         out = extract_text(doc)

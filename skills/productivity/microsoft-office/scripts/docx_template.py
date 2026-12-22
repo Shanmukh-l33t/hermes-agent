@@ -22,7 +22,8 @@ import sys
 
 from docx import Document
 
-from docx_common import iter_all_paragraphs, replace_in_paragraph
+from docx_common import (
+    check_package_limits, iter_all_paragraphs, replace_in_paragraph)
 
 TOKEN_RE = re.compile(r"\{\{\s*([A-Za-z0-9_.-]+)\s*\}\}")
 
@@ -40,6 +41,7 @@ def main() -> int:
     with open(args.values, encoding="utf-8") as f:
         values = json.load(f)
 
+    check_package_limits(args.template)
     doc = Document(args.template)
     filled = {}
     for para in iter_all_paragraphs(doc):
