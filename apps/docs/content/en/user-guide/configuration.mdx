@@ -30,8 +30,24 @@ See [advanced settings](../reference/advanced-settings.md) for recovery, display
 ├── skills/         # Agent-created skills (managed via skill_manage tool)
 ├── cron/           # Scheduled jobs
 ├── sessions/       # Gateway sessions
-└── logs/           # Logs (errors.log, gateway.log — secrets auto-redacted)
+├── logs/           # Logs (errors.log, gateway.log; secrets auto-redacted)
+└── cache/          # Disposable caches, each with its own reaper (see below)
 ```
+
+### What is reaped and what is permanent
+
+`cache/` is the only directory Hermes reclaims on its own. Its subdirectories differ in what they hold and how they are bounded:
+
+| Path | Holds | Reaped by | Retention |
+|------|-------|-----------|-----------|
+| `cache/scratch/` | Scratch files and `TMPDIR` targets | Session scratch prune (gateway housekeeping, hourly) | Entries idle for 24h |
+| `cache/terminal/` | Session temp artifacts | `cleanup_terminal_temp_cache` (gateway housekeeping, hourly) | Entries idle for 24h |
+| `cache/terminal-output/` | Spilled terminal output past the inline cap | 7-day age sweep on the next spill | Files older than 7 days |
+| `cache/exec/` | Spilled `execute_code` stdout past 50 KB | 7-day age sweep (gateway housekeeping, hourly) | Files older than 7 days |
+| `cache/web/` | `web_extract` extract bodies and truncate-store pages | 7-day age sweep (gateway housekeeping, hourly) | Page files older than 7 days; extract index capped at 500 entries |
+| `cache/spillover/`, `cache/pruned/` | Oversized or pruned tool results named by transcripts | Session retention plus an age sweep of unreferenced files | Kept while a session points at the file; unreferenced files swept after `sessions.retention_days` |
+
+Everything else in `~/.hermes/` is durable user state: `config.yaml`, `.env`, `auth.json`, `SOUL.md`, `memories/`, `skills/`, `cron/`, `sessions/`, `logs/` and the `state.db` session store. Session history in `sessions/` and `state.db` shrinks only through session retention (`sessions.auto_prune`, `sessions.retention_days`), never through cache cleanup. A directory you create under `cache/` that is not in the table above is never reaped, and `hermes doctor` warns once one passes 1 GB.
 
 ## Managing Configuration
 

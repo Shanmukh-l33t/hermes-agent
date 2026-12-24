@@ -243,14 +243,14 @@ def _check_directory_structure(should_fix: bool, f: Finding) -> None:
 
 # Cache-root entries at least this big that no pruner covers get a doctor warning.
 _UNPRUNED_CACHE_WARN_BYTES = 1 << 30
-_PRUNED_CACHE_DIRS = frozenset({"scratch", "terminal"})
+_PRUNED_CACHE_DIRS = frozenset({"scratch", "terminal", "exec", "web"})
 
 
 def unpruned_cache_hogs(hermes_home: Path, min_bytes: int = _UNPRUNED_CACHE_WARN_BYTES) -> list[tuple[str, int]]:
     """``(name, bytes)`` for ``cache/`` entries outside the pruned dirs that exceed *min_bytes*.
 
     Finished campaign trees parked at the cache root sat for weeks (95 GB on one host)
-    because only ``scratch/`` and ``terminal/`` are reaped; doctor is where that shows."""
+    because only ``scratch/``, ``terminal/``, ``exec/`` and ``web/`` are reaped; doctor is where that shows."""
     from hermes_constants import scratch_dir_usage_bytes
 
     cache = hermes_home / "cache"
@@ -279,7 +279,7 @@ def _check_scratch_dir(hermes_home: Path, _DHH: str) -> None:
     for name, nbytes in unpruned_cache_hogs(hermes_home):
         check_warn(
             f"{_DHH}/cache/{name}/ is {_human_bytes(nbytes)} and outside every pruner "
-            f"(only cache/scratch/ and cache/terminal/ are reaped) — move task files under "
+            f"(only cache/scratch/, cache/terminal/, cache/exec/ and cache/web/ are reaped) — move task files under "
             f"cache/scratch/<task>/ or delete it"
         )
     tmpdir = os.environ.get("TMPDIR", "")

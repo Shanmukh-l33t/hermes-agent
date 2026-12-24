@@ -19,11 +19,14 @@ logger = logging.getLogger(__name__)
 
 
 def housekeeping_media_caches() -> None:
-    """Hourly media-cache prune (24h max age); spillover (None) keeps the session retention window."""
+    """Hourly cache cleanup. Media caches use 24h max age; spillover (None) keeps the session
+    retention window, and the exec and web spill caches keep their own 7 day window (None)."""
     from gateway.platforms.base import (
         cleanup_audio_cache, cleanup_document_cache, cleanup_image_cache, cleanup_screenshot_cache,
         cleanup_video_cache)
     from tools.results import cleanup_spillover_cache
+    from tools.code_execution_tool import cleanup_exec_cache
+    from tools.web_result_cache import cleanup_web_cache
     from terminal_backends.local import cleanup_terminal_temp_cache
     from bots.dm_delivery import cleanup_bot_dm_cache
     from bots.relay import cleanup_bot_relay_artifacts
@@ -34,10 +37,12 @@ def housekeeping_media_caches() -> None:
         ("Image", cleanup_image_cache), ("Document", cleanup_document_cache),
         ("Audio", cleanup_audio_cache), ("Video", cleanup_video_cache),
         ("Screenshot", cleanup_screenshot_cache), ("Spillover", cleanup_spillover_cache),
+        ("Exec spill", cleanup_exec_cache), ("Web cache", cleanup_web_cache),
         ("Terminal temp", cleanup_terminal_temp_cache), ("Bot DM", cleanup_bot_dm_cache),
         ("Bot relay", cleanup_bot_relay_artifacts)):
         def _one(name=cache_name, fn=cleanup_fn):
-            removed = fn(max_age_hours=None if fn is cleanup_spillover_cache else MEDIA_CACHE_MAX_AGE_HOURS)
+            own_window = fn in (cleanup_spillover_cache, cleanup_exec_cache, cleanup_web_cache)
+            removed = fn(max_age_hours=None if own_window else MEDIA_CACHE_MAX_AGE_HOURS)
             if removed:
                 logger.info("%s cache cleanup: removed %d stale file(s)", name, removed)
         _housekeeping_chore(f"{cache_name} cache cleanup", _one)

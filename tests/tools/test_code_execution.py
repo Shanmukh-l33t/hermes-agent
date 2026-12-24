@@ -1018,6 +1018,25 @@ class TestHeadTailTruncation(unittest.TestCase):
         self.assertEqual(stat_mod.S_IMODE(os.stat(spill).st_mode), 0o600)
 
 
+def test_cleanup_exec_cache_removes_stale_spills_and_keeps_fresh(tmp_path, monkeypatch):
+    """The hourly housekeeping sweep bounds cache/exec: stale spills go, fresh spills stay."""
+    from hermes_constants import get_hermes_dir
+    from tools.code_execution_tool import EXEC_CACHE_MAX_AGE_HOURS, cleanup_exec_cache
+
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
+    cache_dir = get_hermes_dir("cache/exec", "exec_spill")
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    stale, fresh = cache_dir / "stdout-abc123.txt", cache_dir / "stdout-def456.txt"
+    for path in (stale, fresh):
+        path.write_text("spill", encoding="utf-8")
+    old = time.time() - (EXEC_CACHE_MAX_AGE_HOURS + 1) * 3600
+    os.utime(stale, (old, old))
+
+    assert cleanup_exec_cache() == 1
+    assert not stale.exists()
+    assert fresh.exists()
+
+
 class TestRpcTokenAuthorization(unittest.TestCase):
     """The per-session RPC token must gate socket dispatch (fail-closed).
 

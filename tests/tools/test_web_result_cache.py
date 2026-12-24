@@ -8,6 +8,7 @@ extract index integrity (tamper = miss, oversized = not indexed).
 """
 
 import json
+import os
 import threading
 import time
 
@@ -336,3 +337,23 @@ def test_ttl_clamping(monkeypatch):
     assert wrc.ttl_seconds() == 1440 * 60.0   # ceiling 24h
     monkeypatch.setattr(wrc, "_web_config", lambda: {"cache_ttl_minutes": "bogus"})
     assert wrc.ttl_seconds() == 20 * 60.0     # default on garbage
+
+
+def test_cleanup_web_cache_removes_stale_page_files_and_keeps_fresh(_isolated_cache):
+    """The hourly housekeeping sweep bounds cache/web: stale extract bodies and
+    truncate-store pages go, fresh pages and the index stay."""
+    index = _isolated_cache / wrc._INDEX_FILENAME
+    stale = _isolated_cache / "example.com-abc123.md"
+    stale_extract = _isolated_cache / "example.com-deadbeef.cache.md"
+    fresh = _isolated_cache / "example.com-789abc.md"
+    for path in (index, stale, stale_extract, fresh):
+        path.write_text("page", encoding="utf-8")
+    old = time.time() - (wrc.WEB_CACHE_MAX_AGE_HOURS + 1) * 3600
+    os.utime(stale, (old, old))
+    os.utime(stale_extract, (old, old))
+
+    assert wrc.cleanup_web_cache() == 2
+    assert not stale.exists()
+    assert not stale_extract.exists()
+    assert fresh.exists()
+    assert index.exists()

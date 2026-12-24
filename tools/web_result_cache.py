@@ -18,7 +18,7 @@ from contextlib import suppress
 from pathlib import Path
 from typing import Dict, Optional, Tuple
 from urllib.parse import urlparse
-from utils import atomic_json_write
+from utils import atomic_json_write, unlink_files_older_than
 
 logger = logging.getLogger(__name__)
 
@@ -29,6 +29,9 @@ DEFAULT_TTL_MINUTES = 20
 
 _INDEX_FILENAME = "extract-index.json"
 _INDEX_MAX_ENTRIES = 500  # oldest entries evicted past this
+# Page files are read_file paging targets for the session that produced them; 7 days
+# matches the terminal-output spill sweep and the default session retention window.
+WEB_CACHE_MAX_AGE_HOURS = 7 * 24
 
 
 def _web_config() -> dict:
@@ -336,3 +339,15 @@ def extract_cache_put(
     except Exception as exc:
         logger.debug("Failed to cache web extract for %s: %s", url, exc)
         return False
+
+
+def cleanup_web_cache(max_age_hours: float | None = None) -> int:
+    """Delete page files in ``cache/web`` (extract bodies and truncate-store copies) older
+    than *max_age_hours* (default WEB_CACHE_MAX_AGE_HOURS); returns the count removed.
+    ``extract-index.json`` is not a page file and is left alone: a row whose file is gone
+    reads as a miss and the next extract overwrites it."""
+    cache_dir = _cache_dir()
+    if cache_dir is None:
+        return 0
+    age = WEB_CACHE_MAX_AGE_HOURS if max_age_hours is None else max_age_hours
+    return unlink_files_older_than(cache_dir, "*.md", age * 3600)

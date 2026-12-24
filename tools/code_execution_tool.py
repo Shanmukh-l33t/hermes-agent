@@ -25,11 +25,12 @@ import uuid
 from collections.abc import Set as AbstractSet
 from typing import Any, Dict, List, Optional, Tuple
 
+from hermes_constants import get_hermes_dir
+from hermes_time import get_timezone_name
 from terminal_backends.credential_files import to_agent_visible_cache_path
 from tools.context import propagate_context_to_thread
 from tools.registry import registry, tool_error
-
-from hermes_time import get_timezone_name
+from utils import unlink_files_older_than
 from tools.code_execution_env import _child_cwd_ladder, _resolve_child_cwd, _resolve_child_python
 from tools.code_execution_rpc import (
     RpcLog, _execute_checked, _private_dirs_cmd, _remote_write, _rpc_poll_loop, tool_errors_since,
@@ -50,6 +51,9 @@ MAX_STDOUT_BYTES = 50_000    # 50 KB
 MAX_STDERR_BYTES = 10_000    # 10 KB
 # Hard ceiling on the spilled file (as web_tools' MAX_STORED_TEXT_CHARS): a runaway print loop must not fill the disk.
 MAX_SPILLED_STDOUT_BYTES = 5_000_000
+# Spilled stdout is only paged by the session that produced it; 7 days matches the
+# terminal-output spill sweep and the default session retention window.
+EXEC_CACHE_MAX_AGE_HOURS = 7 * 24
 
 
 def _truncate_stdout_text(stdout_text: str, env: Any = None) -> tuple[str, dict[str, Any]]:
@@ -108,6 +112,15 @@ def _spill_full_stdout(stdout_text: str, env: Any = None) -> Optional[str]:
     except Exception as exc:
         logger.debug("Failed to spill execute_code stdout: %s", exc)
         return None
+
+
+def cleanup_exec_cache(max_age_hours: float | None = None) -> int:
+    """Delete spilled stdout files in ``cache/exec`` older than *max_age_hours* (default
+    EXEC_CACHE_MAX_AGE_HOURS); returns the count removed. Same ``cleanup_*_cache`` contract
+    as the gateway housekeeping loop's media cache cleanups."""
+    age = EXEC_CACHE_MAX_AGE_HOURS if max_age_hours is None else max_age_hours
+    cache_dir = get_hermes_dir("cache/exec", "exec_spill")
+    return unlink_files_older_than(cache_dir, "stdout-*.txt", age * 3600)
 
 
 def check_sandbox_requirements() -> bool:
